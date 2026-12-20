@@ -1,0 +1,6 @@
+/target/
+/clients/
+/FlashPlayer/
+*.log
+.DS_Store
+Thumbs.db
