@@ -385,7 +385,7 @@ impl Launcher {
             "world" => ("https://magic-world.life/", "Официальный сайт"),
             "quest" => ("https://magic-quest.ru/", "Официальный сайт"),
             "reload" => ("https://magic-reload.ru/", "Официальный сайт"),
-            _ => ("https://support.muted.top/magic/", "Официальный сайт"),
+            _ => ("https://magic.muted.top/", "Официальный сайт"),
         }
     }
 

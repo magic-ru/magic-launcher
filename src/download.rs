@@ -779,7 +779,7 @@ mod tests {
 
     #[test]
     fn direct_classic_zip_url_is_used_as_archive_endpoint() {
-        let address = "https://support.muted.top/magic/magic-classic.zip";
+        let address = "https://magic.muted.top/magic-classic.zip";
         let (url, fallback) = source_urls(address).unwrap();
         assert_eq!(url.as_str(), address);
         assert!(fallback.is_none());
