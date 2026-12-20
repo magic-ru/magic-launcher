@@ -407,6 +407,10 @@ impl ZipCache {
         if self.source != format!("{:x}", Sha256::digest(response.get_uri().to_string())) {
             return Ok(false);
         }
+        self.files_intact(dest, cancel)
+    }
+
+    fn files_intact(&self, dest: &Path, cancel: &AtomicBool) -> Result<bool, String> {
         for (name, expected) in &self.files {
             active(cancel)?;
             match target(dest, name)? {
@@ -709,7 +713,16 @@ fn download_cached(
         }
         result => result,
     }
-    .inspect_err(|_| transfer.mark_unavailable())?;
+    .inspect_err(|_| {
+        // При недоступной раздаче ранее проверенную установку можно открыть,
+        // только если файлы по-прежнему совпадают с локальным манифестом.
+        if cached
+            .as_ref()
+            .is_none_or(|cache| cache.files_intact(dest, cancel).unwrap_or(false))
+        {
+            transfer.mark_unavailable();
+        }
+    })?;
     if response.status() == 304 {
         if let Some(cache) = &cached
             && cache.current(&response, dest, cancel)?
@@ -729,7 +742,10 @@ fn download_cached(
     (&mut body).take(4).read_to_end(&mut prefix).map_err(err)?;
     if prefix == b"PK\x03\x04" {
         transfer.archive_size.store(length, Ordering::Relaxed);
-        let mut archive = tempfile::tempfile().map_err(err)?;
+        // Размер архива может превышать пользовательскую квоту системного /tmp.
+        // Временный файл удаляется при закрытии, в том числе при отмене загрузки.
+        fs::create_dir_all(dest).map_err(err)?;
+        let mut archive = tempfile::tempfile_in(dest).map_err(err)?;
         copy(
             prefix.as_slice().chain(body),
             &mut archive,
@@ -980,6 +996,10 @@ mod tests {
             assert!(offline.source_unavailable());
             offline.cancel();
             assert!(!offline.source_unavailable());
+            fs::write(&game, b"bad").unwrap();
+            let damaged = Transfer::default();
+            assert!(fetch(&damaged).is_err());
+            assert!(!damaged.source_unavailable());
         }
     }
 
@@ -1020,6 +1040,62 @@ mod tests {
         assert_eq!(result.unwrap_err(), CANCELLED);
         assert!(!ZipCache::path(temp.path(), &dir, &url).exists());
         assert!(!transfer.source_unavailable());
+    }
+
+    #[test]
+    fn failed_repair_blocks_offline_launch_and_keeps_user_data() {
+        let cache_dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game.swf");
+        let config = dir.path().join("config.txt");
+        fs::write(&game, b"damaged").unwrap();
+        fs::write(&config, b"user preferences").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/client.zip", listener.local_addr().unwrap());
+        let cache = ZipCache {
+            source: format!("{:x}", Sha256::digest(url.as_bytes())),
+            etag: Some("\"v1\"".into()),
+            last_modified: None,
+            files: vec![("game.swf".into(), format!("{:x}", Sha256::digest(b"old")))],
+        };
+        cache
+            .save(&ZipCache::path(cache_dir.path(), dir.path(), &url))
+            .unwrap();
+        let server = std::thread::spawn(move || {
+            for status in [
+                "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\n",
+                "HTTP/1.1 503 Service Unavailable\r\n",
+            ] {
+                let (mut client, _) = listener.accept().unwrap();
+                for line in BufReader::new(&client).lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                write!(
+                    client,
+                    "{status}Connection: close\r\nContent-Length: 0\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+
+        let transfer = Transfer::default();
+        assert!(
+            download_cached(
+                &url,
+                dir.path(),
+                &transfer,
+                |_, _| {},
+                Some(cache_dir.path())
+            )
+            .is_err()
+        );
+        assert!(!transfer.source_unavailable());
+        assert_eq!(fs::read(game).unwrap(), b"damaged");
+        assert_eq!(fs::read(config).unwrap(), b"user preferences");
+        server.join().unwrap();
     }
 
     #[test]
