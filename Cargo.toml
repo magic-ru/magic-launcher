@@ -1,0 +1,42 @@
+[package]
+name = "magic-launcher"
+version = "1.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = { package="gpui-pre", version="=0.3.16", default-features=false, features=["font-kit","windows-manifest"] }
+gpui_platform = { package="gpui-pre-platform", version="=0.3.16", default-features=false, features=["wayland","x11","font-kit"] }
+dirs = "6"
+tl = "0.7"
+html-escape = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "png"] }
+serde = { version="1", features=["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.23.1"
+blocking = "1.7"
+md-5 = "0.10"
+unicode-segmentation = "1"
+ureq = { version="3.6", default-features=false, features=["rustls"] }
+url = "2"
+tempfile = "3"
+zip = { version="4.6", default-features=false, features=["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+image = { version = "0.25", default-features = false, features = ["webp", "jpeg"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+debug = 0
+strip = "symbols"
+lto = "thin"
+codegen-units = 8
+panic = "abort"
