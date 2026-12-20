@@ -761,6 +761,14 @@ mod tests {
     };
     use zip::{ZipWriter, write::SimpleFileOptions};
 
+    #[test]
+    fn direct_classic_zip_url_is_used_as_archive_endpoint() {
+        let address = "https://support.muted.top/magic/magic-classic.zip";
+        let (url, fallback) = source_urls(address).unwrap();
+        assert_eq!(url.as_str(), address);
+        assert!(fallback.is_none());
+    }
+
     fn zip_content(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in entries {

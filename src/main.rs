@@ -45,7 +45,7 @@ fn source(id: &str) -> &'static str {
     match id {
         "world" => world::official_url(),
         "quest" => "https://api.magic-quest.ru/game/update.js",
-        "classic" => "http://127.0.0.1:5173/download/magic-classic.zip",
+        "classic" => "https://support.muted.top/magic/magic-classic.zip",
         "reload" => "https://magic-reload.ru/MagicReloadClient.zip",
         _ => "",
     }
@@ -63,10 +63,12 @@ impl Preferences {
         Some(dirs::config_dir()?.join("magic-launcher/launcher.json"))
     }
     fn load() -> Self {
-        Self::path()
+        let mut prefs: Self = Self::path()
             .and_then(|p| fs::read(p).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        prefs.migrate_classic_source();
+        prefs
     }
     fn url(&self, id: &str) -> String {
         self.sources
@@ -79,6 +81,12 @@ impl Preferences {
             .get(id)
             .map(String::as_str)
             .unwrap_or_else(|| online::default_url(id))
+    }
+    fn migrate_classic_source(&mut self) {
+        const OLD: &str = "http://127.0.0.1:5173/download/magic-classic.zip";
+        if self.sources.get("classic").is_some_and(|url| url == OLD) {
+            self.sources.remove("classic");
+        }
     }
     fn set_online_url(&mut self, id: &str, value: &str) -> Result<(), String> {
         let value = value.trim();
@@ -743,6 +751,25 @@ mod settings_tests {
         assert_eq!(json.as_object().unwrap().len(), 2);
         assert!(json.get("sources").is_some());
         assert!(json.get("online_endpoints").is_some());
+    }
+
+    #[test]
+    fn classic_default_migration_only_removes_the_shipped_localhost_value() {
+        let old = "http://127.0.0.1:5173/download/magic-classic.zip";
+        let mut prefs: Preferences = serde_json::from_str(&format!(
+            r#"{{"sources":{{"classic":"{old}","quest":"https://custom.example/quest.zip"}}}}"#
+        ))
+        .unwrap();
+        prefs.migrate_classic_source();
+        assert_eq!(prefs.url("classic"), source("classic"));
+        assert_eq!(prefs.url("quest"), "https://custom.example/quest.zip");
+
+        prefs.sources.insert(
+            "classic".into(),
+            "https://custom.example/classic.zip".into(),
+        );
+        prefs.migrate_classic_source();
+        assert_eq!(prefs.url("classic"), "https://custom.example/classic.zip");
     }
 }
 
