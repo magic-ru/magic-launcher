@@ -76,7 +76,10 @@ fn defaults(home: &Path, data: &Path) -> Folders {
     let reload = clients.join("reload");
     let world = data.join("MagicWorld");
     Folders::from([
-        ("classic".into(), home.join("Projects/magic-classic-client")),
+        (
+            "classic".into(),
+            data.join("magic-launcher/clients/classic"),
+        ),
         ("quest".into(), home.join("Games/MagicQuest")),
         (
             "world".into(),
@@ -212,7 +215,15 @@ fn quest_wrapper(id: &str, dir: &Path) -> bool {
 }
 
 fn files_dir(id: &str, root: &Path) -> PathBuf {
-    if quest_wrapper(id, root) {
+    // При ручной распаковке Windows-архива пользователь может выбрать родительскую папку.
+    let nested = root.join("Magic Classic");
+    if id == "classic"
+        && !root.join("MagicStandalone.swf").is_file()
+        && !nested.is_symlink()
+        && nested.join("MagicStandalone.swf").is_file()
+    {
+        nested
+    } else if quest_wrapper(id, root) {
         root.join("client")
     } else {
         root.to_path_buf()
@@ -285,6 +296,11 @@ pub fn set_project_dir(id: &str, dir: PathBuf) -> Result<(), String> {
 }
 
 fn windows_client(id: &str, dir: &Path) -> Option<PathBuf> {
+    let dir = if id == "classic" {
+        files_dir(id, dir)
+    } else {
+        dir.to_owned()
+    };
     let names: &[&str] = match id {
         "world" => &["Magic World.exe"],
         "quest" => &[
@@ -593,7 +609,7 @@ pub fn launch_project(id: &str) -> Result<(), String> {
         Client::Windows(exe) => {
             let mut cmd = Command::new(&exe);
             if exe.ends_with("flashplayer_11_sa.exe") {
-                cmd.arg(dir.join("MagicLoader.swf"));
+                cmd.arg(exe.with_file_name("MagicLoader.swf"));
             }
             spawn(cmd.current_dir(exe.parent().unwrap()))
         }
@@ -619,6 +635,10 @@ mod tests {
         assert_eq!(before.len(), IDS.len());
         assert_eq!(before["world"], data.join("MagicWorld"));
         assert_eq!(before["reload"], data.join("MagicReload"));
+        assert_eq!(
+            before["classic"],
+            data.join("magic-launcher/clients/classic")
+        );
         let repo = home
             .path()
             .join("Projects/magic-world-launcher/clients/reload");
@@ -691,7 +711,11 @@ mod tests {
     fn downloads_never_overwrite_a_checkout() {
         let home = scratch();
         let data = home.path().join("data");
-        let dirs = defaults(home.path(), &data);
+        let mut dirs = defaults(home.path(), &data);
+        dirs.insert(
+            "classic".into(),
+            home.path().join("Projects/magic-classic-client"),
+        );
         for id in ["classic", "quest"] {
             let dir = &dirs[id];
             fs::create_dir_all(dir.join(".git")).unwrap();
@@ -845,5 +869,32 @@ mod tests {
         for id in ["world", "classic", "reload"] {
             assert!(windows_client(id, path).is_none());
         }
+    }
+
+    #[test]
+    fn classic_loader_is_found_in_root_or_single_zip_wrapper() {
+        let root = scratch();
+        let write_client = |dir: &Path| {
+            fs::create_dir_all(dir.join("resources")).unwrap();
+            for file in [
+                "MagicLoader.swf",
+                "MagicStandalone.swf",
+                "config.txt",
+                "resources/filelist.xml",
+            ] {
+                fs::write(dir.join(file), b"fixture").unwrap();
+            }
+        };
+        let wrapped = root.path().join("Magic Classic");
+        write_client(&wrapped);
+        fs::write(wrapped.join("flashplayer_11_sa.exe"), b"fixture").unwrap();
+        assert_eq!(files_dir("classic", root.path()), wrapped);
+        assert_eq!(
+            windows_client("classic", root.path()),
+            Some(wrapped.join("flashplayer_11_sa.exe"))
+        );
+        write_client(root.path());
+        assert_eq!(files_dir("classic", root.path()), root.path());
+        assert!(windows_client("classic", root.path()).is_none());
     }
 }
