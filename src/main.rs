@@ -314,7 +314,7 @@ impl Launcher {
                 && self.prefs.url(game.id) == world::official_url())
         {
             self.launch(index, false, cx);
-        } else if game.ready {
+        } else if game.ready || (game.id == "classic" && !self.prefs.url(game.id).is_empty()) {
             self.install(index, true, window, cx);
         } else {
             self.act(Action::Page(Page::Settings), window, cx);
@@ -432,8 +432,15 @@ impl Launcher {
                     if play && app.games[index].ready && (outcome.is_ok() || offline) {
                         app.launch(index, offline, cx);
                     } else if play && outcome.is_ok() {
-                        app.note =
-                            Some(Err(format!("{} · Проверьте файлы клиента", TITLES[index])));
+                        let message = if cfg!(target_os = "linux")
+                            && id == "classic"
+                            && app.games[index].reason == Some("windows")
+                        {
+                            "Клиент скачан. Для запуска нужен Flash Player для Linux в папке FlashPlayer рядом с лаунчером.".into()
+                        } else {
+                            format!("{} · Проверьте файлы клиента", TITLES[index])
+                        };
+                        app.note = Some(Err(message));
                     } else {
                         app.note = Some(outcome);
                     }
